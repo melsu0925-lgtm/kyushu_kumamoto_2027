@@ -210,13 +210,10 @@
               📷 拍照<input id="ci-photo-cam" type="file" accept="image/*" capture="environment" class="hidden" />
             </label>
             <label class="flex-1 py-1.5 px-2 rounded-lg bg-slate-50 border border-slate-300 text-slate-700 text-[11px] font-semibold text-center cursor-pointer hover:bg-slate-100">
-              🖼️ 相簿<input id="ci-photo-album" type="file" accept="image/*" class="hidden" />
+              🖼️ 相簿<input id="ci-photo-album" type="file" accept="image/*" multiple class="hidden" />
             </label>
           </div>
-          <div id="ci-photo-preview-wrap" class="hidden relative inline-block">
-            <img id="ci-photo-preview" src="" alt="打卡照片預覽" class="w-20 h-20 object-cover rounded-xl border border-slate-200 shadow-sm cursor-pointer" />
-            <button id="ci-photo-remove" type="button" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow">✕</button>
-          </div>
+          <div id="ci-photo-preview-wrap" class="hidden flex flex-wrap gap-2 pt-0.5"></div>
         </div>
         <button id="ci-submit" type="submit" class="w-full py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold">儲存打卡紀錄</button>
       </form>
@@ -339,13 +336,10 @@
                 📷 拍照<input id="exp-photo-cam" type="file" accept="image/*" capture="environment" class="hidden" />
               </label>
               <label class="flex-1 py-1.5 px-2 rounded-lg bg-slate-50 border border-slate-300 text-slate-700 text-[11px] font-semibold text-center cursor-pointer hover:bg-slate-100">
-                🖼️ 相簿<input id="exp-photo-album" type="file" accept="image/*" class="hidden" />
+                🖼️ 相簿<input id="exp-photo-album" type="file" accept="image/*" multiple class="hidden" />
               </label>
             </div>
-            <div id="exp-photo-preview-wrap" class="hidden relative inline-block">
-              <img id="exp-photo-preview" src="" alt="記帳照片預覽" class="w-20 h-20 object-cover rounded-xl border border-slate-200 shadow-sm cursor-pointer" />
-              <button id="exp-photo-remove" type="button" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow">✕</button>
-            </div>
+            <div id="exp-photo-preview-wrap" class="hidden flex flex-wrap gap-2 pt-0.5"></div>
           </div>
           <button id="exp-submit" type="submit"
                   class="w-full py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d49] text-white text-sm font-semibold transition">
@@ -618,72 +612,88 @@
       });
     }
 
-    function setPhotoPreview(prefix, url) {
+    function parsePhotoUrls(raw) {
+      return String(raw || '').split(/[\n\r]+/).map(s => s.trim()).filter(Boolean);
+    }
+
+    function renderPhotoStripHtml(raw, sizeClass, borderClass) {
+      const urls = parsePhotoUrls(raw);
+      if (!urls.length) return '';
+      return `<div class="flex flex-wrap gap-1.5 mt-1.5">${urls.map(u =>
+        `<img src="${esc(toPhotoThumb(u))}" data-open-photo="${esc(u)}" alt="照片" class="${sizeClass} object-cover rounded-lg border ${borderClass} cursor-pointer" />`
+      ).join('')}</div>`;
+    }
+
+    function setPhotoPreview(prefix, raw) {
       const input = document.getElementById(prefix + '-photo');
       const wrap = document.getElementById(prefix + '-photo-preview-wrap');
-      const img = document.getElementById(prefix + '-photo-preview');
       const status = document.getElementById(prefix + '-photo-status');
-      if (!input || !wrap || !img) return;
-      input.value = url || '';
-      if (url) {
-        img.src = toPhotoThumb(url);
-        img.dataset.fullUrl = url;
-        wrap.classList.remove('hidden');
-      } else {
-        img.src = '';
-        img.dataset.fullUrl = '';
+      if (!input || !wrap) return;
+      const urls = parsePhotoUrls(raw);
+      input.value = urls.join('\n');
+      if (!urls.length) {
+        wrap.innerHTML = '';
         wrap.classList.add('hidden');
         if (status) status.textContent = '';
+        return;
       }
+      wrap.classList.remove('hidden');
+      wrap.innerHTML = urls.map((u, idx) =>
+        `<div class="relative inline-block">
+          <img src="${esc(toPhotoThumb(u))}" data-open-photo="${esc(u)}" alt="照片預覽 ${idx + 1}" class="w-16 h-16 object-cover rounded-xl border border-slate-200 shadow-sm cursor-pointer" />
+          <button type="button" data-rm-photo="${prefix}:${idx}" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow" title="移除這張照片">✕</button>
+        </div>`
+      ).join('');
+    }
+
+    function uploadSinglePhoto_(prefix, dataUrl, fname) {
+      return new Promise((resolve, reject) => {
+        if (!isGAS) { resolve(dataUrl); return; }
+        google.script.run
+          .withSuccessHandler(res => resolve(res.viewUrl))
+          .withFailureHandler(err => reject(err))
+          .uploadTripPhoto(state.passcode, dataUrl, fname, 'image/jpeg');
+      });
     }
 
     function wirePhotoControl(prefix, submitBtnId) {
-      const handleFile = async (e) => {
-        const file = e.target.files && e.target.files[0];
+      const handleFiles = async (e) => {
+        const files = Array.from((e.target && e.target.files) || []);
         e.target.value = '';
-        if (!file) return;
+        if (!files.length) return;
         const status = document.getElementById(prefix + '-photo-status');
         const submitBtn = document.getElementById(submitBtnId);
-        if (status) status.textContent = '壓縮上傳中...';
+        const input = document.getElementById(prefix + '-photo');
         if (submitBtn) submitBtn.disabled = true;
-        try {
-          const dataUrl = await compressImageFile(file);
-          setPhotoPreview(prefix, dataUrl);
-          if (!isGAS) {
-            if (status) status.textContent = '✓ 已選取（預覽模式）';
-            if (submitBtn) submitBtn.disabled = false;
-            return;
+
+        const existing = parsePhotoUrls(input ? input.value : '');
+        let okCount = 0;
+        let failCount = 0;
+        for (let i = 0; i < files.length; i++) {
+          if (status) status.textContent = `壓縮上傳中 (${i + 1}/${files.length})...`;
+          try {
+            const dataUrl = await compressImageFile(files[i]);
+            const fname = prefix + '_' + Date.now() + '_' + i + '.jpg';
+            const uploadedUrl = await uploadSinglePhoto_(prefix, dataUrl, fname);
+            existing.push(uploadedUrl);
+            setPhotoPreview(prefix, existing.join('\n'));
+            okCount++;
+          } catch (err) {
+            failCount++;
+            showToast('照片上傳失敗：' + (err && err.message ? err.message : '請檢查網路'));
           }
-          const fname = prefix + '_' + Date.now() + '.jpg';
-          google.script.run
-            .withSuccessHandler(res => {
-              setPhotoPreview(prefix, res.viewUrl);
-              if (status) status.textContent = '✓ 已上傳至雲端硬碟';
-              if (submitBtn) submitBtn.disabled = false;
-            })
-            .withFailureHandler(err => {
-              setPhotoPreview(prefix, '');
-              if (status) status.textContent = '上傳失敗，請重試';
-              if (submitBtn) submitBtn.disabled = false;
-              showToast('照片上傳失敗：' + (err && err.message ? err.message : '請檢查網路'));
-            })
-            .uploadTripPhoto(state.passcode, dataUrl, fname, 'image/jpeg');
-        } catch (err) {
-          if (status) status.textContent = '圖片處理失敗';
-          if (submitBtn) submitBtn.disabled = false;
-          showToast(err && err.message ? err.message : '圖片處理失敗');
         }
+        if (status) {
+          if (okCount && !failCount) status.textContent = `✓ 已新增 ${okCount} 張（共 ${existing.length} 張）`;
+          else if (okCount && failCount) status.textContent = `成功 ${okCount} 張，失敗 ${failCount} 張`;
+          else status.textContent = '上傳失敗，請重試';
+        }
+        if (submitBtn) submitBtn.disabled = false;
       };
       const cam = document.getElementById(prefix + '-photo-cam');
       const album = document.getElementById(prefix + '-photo-album');
-      const rm = document.getElementById(prefix + '-photo-remove');
-      const prev = document.getElementById(prefix + '-photo-preview');
-      if (cam) cam.addEventListener('change', handleFile);
-      if (album) album.addEventListener('change', handleFile);
-      if (rm) rm.addEventListener('click', () => setPhotoPreview(prefix, ''));
-      if (prev) prev.addEventListener('click', () => {
-        if (prev.dataset.fullUrl) openLightbox(prev.dataset.fullUrl);
-      });
+      if (cam) cam.addEventListener('change', handleFiles);
+      if (album) album.addEventListener('change', handleFiles);
     }
 
     function openLightbox(url) {
@@ -729,6 +739,8 @@
       editingCheckinRow: null,
       editingPlan: null,
       pendingDeletePlan: null,
+      editingMap: null,
+      pendingDeleteMap: null,
     };
 
     function loadPasscode() {
@@ -919,9 +931,21 @@
       renderCheckins();
       document.getElementById('itinerary-list').innerHTML = filtered.map(d => {
         const open = state.selectedDay !== 'all' || state.expandedDays.has(d.day);
-        const mapsHtml = d.maps && d.maps.length ? `<div class="flex flex-wrap gap-1.5 mt-3">${
-          d.maps.map(m => `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 text-[#1e3a5f] text-xs font-medium border border-sky-100">📍 ${esc(m.name)}</a>`).join('')
-        }</div>` : '';
+        const mapList = Array.isArray(d.maps) ? d.maps : [];
+        const mapsHtml = (isAllView || mapList.length) ? `<div class="flex flex-wrap items-center gap-1.5 mt-3">${
+          mapList.map((m, mi) => isAllView
+            ? `<div class="inline-flex items-center rounded-lg bg-sky-50 border border-sky-100 overflow-hidden">
+                <a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 text-[#1e3a5f] text-xs font-medium hover:underline">📍 ${esc(m.name)}</a>
+                <button type="button" data-edit-map="${d.day}:${mi}" class="px-1 py-1 text-slate-400 hover:text-[#1e3a5f]" title="編輯地圖">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                </button>
+                <button type="button" data-del-map="${d.day}:${mi}" data-del-map-desc="${esc(m.name)}" class="pr-1.5 pl-0.5 py-1 text-slate-400 hover:text-rose-600" title="刪除地圖">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+              </div>`
+            : `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 text-[#1e3a5f] text-xs font-medium border border-sky-100">📍 ${esc(m.name)}</a>`
+          ).join('')
+        }${isAllView ? `<button type="button" data-add-map="${d.day}" class="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg bg-white border border-dashed border-sky-300 text-sky-700 text-[11px] font-semibold hover:bg-sky-50">＋ 地圖</button>` : ''}</div>` : '';
         return `<article class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
           <button type="button" data-toggle-day="${d.day}" class="w-full px-4 py-3 flex items-start justify-between gap-2 text-left">
             <div class="flex items-start gap-3 min-w-0">
@@ -1024,7 +1048,7 @@
               </div>
               <div class="text-xs font-bold text-slate-900 mt-1">${esc(c.place)}</div>
               ${c.note ? `<div class="text-[11px] text-slate-600 mt-0.5">${esc(c.note)}</div>` : ''}
-              ${c.photoUrl ? `<img src="${esc(toPhotoThumb(c.photoUrl))}" data-open-photo="${esc(c.photoUrl)}" alt="打卡照片" class="mt-1.5 w-16 h-16 object-cover rounded-lg border border-emerald-200 cursor-pointer" />` : ''}
+              ${renderPhotoStripHtml(c.photoUrl, 'w-16 h-16', 'border-emerald-200')}
               <div class="flex items-center gap-2 mt-1">
                 ${c.date ? `<span class="text-[10px] text-slate-400">${esc(c.date)}</span>` : ''}
                 ${mapLink}
@@ -1232,7 +1256,7 @@
                 <span class="text-[10px] text-slate-400">${esc(x.date)}${extractTimeStr(x.createdAt) ? ' ' + esc(extractTimeStr(x.createdAt)) : ''}</span>
               </div>
               ${x.note ? `<div class="text-[11px] text-slate-600 mt-0.5 truncate">${esc(x.note)}</div>` : ''}
-              ${x.photoUrl ? `<img src="${esc(toPhotoThumb(x.photoUrl))}" data-open-photo="${esc(x.photoUrl)}" alt="記帳照片" class="mt-1.5 w-14 h-14 object-cover rounded-lg border border-slate-200 cursor-pointer" />` : ''}
+              ${renderPhotoStripHtml(x.photoUrl, 'w-14 h-14', 'border-slate-200')}
             </div>
             <div class="flex items-center gap-1 shrink-0">
               <span class="text-xs font-bold mr-1 ${x.currency === 'TWD' ? 'text-[#1e3a5f]' : 'text-amber-700'}">${fmtMoney(x.currency, x.amount)}</span>
@@ -1500,6 +1524,106 @@
       document.getElementById('pl-text').value = '';
     }
 
+
+    function extractFirstUrl(raw) {
+      const m = String(raw || '').match(/https?:\/\/\S+/);
+      return m ? m[0].trim() : '';
+    }
+
+    function openMapModal(dayNum, mapIdx) {
+      const items = (state.data && state.data.itinerary && state.data.itinerary.items) || [];
+      const dayObj = items.find(d => d.day === Number(dayNum));
+      if (!dayObj) return;
+      const isEdit = mapIdx !== null && mapIdx !== undefined;
+      state.editingMap = isEdit ? { day: Number(dayNum), idx: Number(mapIdx) } : null;
+      document.getElementById('map-form-title').textContent = isEdit ? '編輯 Google Maps 地點' : '新增 Google Maps 地點';
+      document.getElementById('map-submit').textContent = isEdit ? '儲存修改' : '儲存地點連結';
+      document.getElementById('map-day').value = String(dayNum);
+      if (isEdit && dayObj.maps && dayObj.maps[mapIdx]) {
+        document.getElementById('map-name').value = dayObj.maps[mapIdx].name || '';
+        document.getElementById('map-url').value = dayObj.maps[mapIdx].url || '';
+      } else {
+        document.getElementById('map-name').value = '';
+        document.getElementById('map-url').value = '';
+      }
+      document.getElementById('map-modal').classList.remove('hidden');
+      document.getElementById('map-name').focus();
+    }
+
+    document.getElementById('map-cancel').addEventListener('click', () => {
+      document.getElementById('map-modal').classList.add('hidden');
+      state.editingMap = null;
+    });
+    document.getElementById('map-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'map-modal') {
+        document.getElementById('map-modal').classList.add('hidden');
+        state.editingMap = null;
+      }
+    });
+
+    document.getElementById('map-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const targetDay = Number(document.getElementById('map-day').value);
+      const name = document.getElementById('map-name').value.trim();
+      const url = extractFirstUrl(document.getElementById('map-url').value);
+      if (!url) {
+        showToast('請貼上有效的 Google Maps 網址（需包含 http:// 或 https://）');
+        return;
+      }
+      const btn = document.getElementById('map-submit');
+      btn.disabled = true; btn.textContent = '儲存中...';
+
+      const items = (state.data && state.data.itinerary && state.data.itinerary.items) || [];
+      const targetObj = items.find(d => d.day === targetDay);
+      if (!targetObj) { btn.disabled = false; btn.textContent = '儲存地點連結'; return; }
+      const entry = { name: name || '開啟地圖', url };
+      const editing = state.editingMap;
+
+      const finishUI = (msg) => {
+        btn.disabled = false; btn.textContent = '儲存地點連結';
+        document.getElementById('map-modal').classList.add('hidden');
+        state.editingMap = null;
+        renderItinerary();
+        showToast(msg);
+      };
+
+      if (editing && editing.day !== targetDay) {
+        const oldObj = items.find(d => d.day === editing.day);
+        const oldMaps = oldObj ? (oldObj.maps || []).filter((_, i) => i !== editing.idx) : [];
+        const newMaps = [...(targetObj.maps || []), entry];
+        if (!isGAS) {
+          if (oldObj) oldObj.maps = oldMaps;
+          targetObj.maps = newMaps;
+          finishUI('已移動地圖連結（預覽模式）');
+          return;
+        }
+        google.script.run
+          .withSuccessHandler(() => {
+            google.script.run
+              .withSuccessHandler(res2 => { state.data.itinerary = res2.itinerary; finishUI('已更新地圖連結'); })
+              .withFailureHandler(err => { btn.disabled = false; btn.textContent = '儲存地點連結'; showToast('儲存失敗：' + (err && err.message ? err.message : '請重試')); })
+              .saveItineraryMaps(state.passcode, targetDay, newMaps);
+          })
+          .withFailureHandler(err => { btn.disabled = false; btn.textContent = '儲存地點連結'; showToast('儲存失敗：' + (err && err.message ? err.message : '請重試')); })
+          .saveItineraryMaps(state.passcode, editing.day, oldMaps);
+        return;
+      }
+
+      const updatedMaps = [...(targetObj.maps || [])];
+      if (editing && editing.day === targetDay) updatedMaps[editing.idx] = entry;
+      else updatedMaps.push(entry);
+
+      if (!isGAS) {
+        targetObj.maps = updatedMaps;
+        finishUI(editing ? '已更新地圖（預覽模式）' : '已新增地圖（預覽模式）');
+        return;
+      }
+      google.script.run
+        .withSuccessHandler(res => { state.data.itinerary = res.itinerary; finishUI(editing ? '已更新地圖連結' : '已新增地圖連結'); })
+        .withFailureHandler(err => { btn.disabled = false; btn.textContent = '儲存地點連結'; showToast('儲存失敗：' + (err && err.message ? err.message : '請重試')); })
+        .saveItineraryMaps(state.passcode, targetDay, updatedMaps);
+    });
+
     document.getElementById('btn-open-plan').addEventListener('click', () => {
       const form = document.getElementById('plan-form');
       if (form.classList.contains('hidden')) {
@@ -1702,6 +1826,26 @@
       const type = state.pendingDeleteType || 'expense';
       state.pendingDeleteRow = null;
       document.getElementById('delete-modal').classList.add('hidden');
+      if (type === 'map') {
+        const mInfo = state.pendingDeleteMap;
+        state.pendingDeleteMap = null;
+        if (!mInfo) return;
+        const items = (state.data && state.data.itinerary && state.data.itinerary.items) || [];
+        const dayObj = items.find(d => d.day === mInfo.day);
+        if (!dayObj) return;
+        const newMaps = (dayObj.maps || []).filter((_, i) => i !== mInfo.idx);
+        if (!isGAS) {
+          dayObj.maps = newMaps;
+          renderItinerary();
+          showToast('已刪除地圖（預覽模式）');
+          return;
+        }
+        google.script.run
+          .withSuccessHandler(res => { state.data.itinerary = res.itinerary; renderItinerary(); showToast('已刪除該地圖連結'); })
+          .withFailureHandler(err => showToast('刪除失敗：' + (err && err.message ? err.message : '請重試')))
+          .saveItineraryMaps(state.passcode, mInfo.day, newMaps);
+        return;
+      }
       if (type === 'plan') {
         const plan = state.pendingDeletePlan;
         state.pendingDeletePlan = null;
@@ -1772,6 +1916,15 @@
     });
 
     document.addEventListener('click', (e) => {
+      const rmPhotoBtn = e.target.closest('[data-rm-photo]');
+      if (rmPhotoBtn) {
+        const [prefix, idxStr] = rmPhotoBtn.dataset.rmPhoto.split(':');
+        const input = document.getElementById(prefix + '-photo');
+        const urls = parsePhotoUrls(input ? input.value : '');
+        urls.splice(Number(idxStr), 1);
+        setPhotoPreview(prefix, urls.join('\n'));
+        return;
+      }
       const photoEl = e.target.closest('[data-open-photo]');
       if (photoEl) { openLightbox(photoEl.dataset.openPhoto); return; }
       const navBtn = e.target.closest('.nav-btn');
@@ -1801,6 +1954,24 @@
           .withSuccessHandler(res => { state.data.checkins = res.checkins; renderItinerary(); showToast('已帶入離開時間 ' + updated.departTime); })
           .withFailureHandler(err => showToast('更新失敗：' + (err && err.message ? err.message : '請重試')))
           .updateCheckin(state.passcode, row, updated);
+        return;
+      }
+      const addMapBtn = e.target.closest('[data-add-map]');
+      if (addMapBtn) { openMapModal(Number(addMapBtn.dataset.addMap), null); return; }
+      const editMapBtn = e.target.closest('[data-edit-map]');
+      if (editMapBtn) {
+        const [dStr, iStr] = editMapBtn.dataset.editMap.split(':');
+        openMapModal(Number(dStr), Number(iStr));
+        return;
+      }
+      const delMapBtn = e.target.closest('[data-del-map]');
+      if (delMapBtn) {
+        const [dStr, iStr] = delMapBtn.dataset.delMap.split(':');
+        state.pendingDeleteType = 'map';
+        state.pendingDeleteMap = { day: Number(dStr), idx: Number(iStr) };
+        state.pendingDeleteRow = null;
+        document.getElementById('delete-modal-desc').textContent = '確定刪除地圖連結「' + delMapBtn.dataset.delMapDesc + '」嗎？此動作會同步更新試算表並反映於各天。';
+        document.getElementById('delete-modal').classList.remove('hidden');
         return;
       }
       const editPlanBtn = e.target.closest('[data-edit-plan]');
@@ -1950,6 +2121,38 @@
       <a id="photo-lightbox-link" href="#" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-full bg-white/15 text-white text-xs font-semibold border border-white/30">在雲端硬碟開啟 ↗</a>
       <button id="photo-lightbox-close" type="button" class="px-4 py-1.5 rounded-full bg-white text-slate-900 text-xs font-semibold">關閉</button>
     </div>
+  </div>
+  <div id="map-modal" class="hidden fixed inset-0 z-[80] bg-black/45 flex items-center justify-center p-4">
+    <form id="map-form" class="bg-white rounded-2xl p-4 max-w-sm w-full shadow-xl space-y-2.5">
+      <div class="flex items-center justify-between">
+        <h3 id="map-form-title" class="text-sm font-bold text-[#1e3a5f]">新增 Google Maps 地點</h3>
+        <button id="map-cancel" type="button" class="text-xs font-semibold text-slate-500 hover:text-rose-600">取消</button>
+      </div>
+      <div>
+        <label for="map-day" class="block text-[10px] text-slate-500 mb-0.5">行程天數</label>
+        <select id="map-day" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+          <option value="1">Day 1 (1/10)</option>
+          <option value="2">Day 2 (1/11)</option>
+          <option value="3">Day 3 (1/12)</option>
+          <option value="4">Day 4 (1/13)</option>
+          <option value="5">Day 5 (1/14)</option>
+          <option value="6">Day 6 (1/15)</option>
+          <option value="7">Day 7 (1/16)</option>
+          <option value="8">Day 8 (1/17)</option>
+        </select>
+      </div>
+      <div>
+        <label for="map-name" class="block text-[10px] text-slate-500 mb-0.5">顯示名稱</label>
+        <input id="map-name" type="text" required placeholder="例：鶴屋百貨、阿蘇火山口"
+               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white" />
+      </div>
+      <div>
+        <label for="map-url" class="block text-[10px] text-slate-500 mb-0.5">Google Maps 連結</label>
+        <input id="map-url" type="text" required placeholder="貼上 https://maps.app.goo.gl/... 或分享文字"
+               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white" />
+      </div>
+      <button id="map-submit" type="submit" class="w-full py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold">儲存地點連結</button>
+    </form>
   </div>
 </body>
 </html>
