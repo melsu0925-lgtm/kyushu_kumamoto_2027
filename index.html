@@ -478,6 +478,45 @@
 
   <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-slate-900 text-white text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-200"></div>
 
+  <div id="photo-lightbox" class="hidden fixed inset-0 z-[90] bg-black/85 flex flex-col items-center justify-center p-4 gap-3">
+    <img id="photo-lightbox-img" src="" alt="照片放大檢視" class="max-w-full max-h-[80vh] rounded-xl object-contain shadow-2xl" />
+    <div class="flex items-center gap-3">
+      <a id="photo-lightbox-link" href="#" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-full bg-white/15 text-white text-xs font-semibold border border-white/30">在雲端硬碟開啟 ↗</a>
+      <button id="photo-lightbox-close" type="button" class="px-4 py-1.5 rounded-full bg-white text-slate-900 text-xs font-semibold">關閉</button>
+    </div>
+  </div>
+  <div id="map-modal" class="hidden fixed inset-0 z-[80] bg-black/45 flex items-center justify-center p-4">
+    <form id="map-form" class="bg-white rounded-2xl p-4 max-w-sm w-full shadow-xl space-y-2.5">
+      <div class="flex items-center justify-between">
+        <h3 id="map-form-title" class="text-sm font-bold text-[#1e3a5f]">新增 Google Maps 地點</h3>
+        <button id="map-cancel" type="button" class="text-xs font-semibold text-slate-500 hover:text-rose-600">取消</button>
+      </div>
+      <div>
+        <label for="map-day" class="block text-[10px] text-slate-500 mb-0.5">行程天數</label>
+        <select id="map-day" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+          <option value="1">Day 1 (1/10)</option>
+          <option value="2">Day 2 (1/11)</option>
+          <option value="3">Day 3 (1/12)</option>
+          <option value="4">Day 4 (1/13)</option>
+          <option value="5">Day 5 (1/14)</option>
+          <option value="6">Day 6 (1/15)</option>
+          <option value="7">Day 7 (1/16)</option>
+          <option value="8">Day 8 (1/17)</option>
+        </select>
+      </div>
+      <div>
+        <label for="map-name" class="block text-[10px] text-slate-500 mb-0.5">顯示名稱</label>
+        <input id="map-name" type="text" required placeholder="例：鶴屋百貨、阿蘇火山口"
+               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white" />
+      </div>
+      <div>
+        <label for="map-url" class="block text-[10px] text-slate-500 mb-0.5">Google Maps 連結</label>
+        <input id="map-url" type="text" required placeholder="貼上 https://maps.app.goo.gl/... 或分享文字"
+               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white" />
+      </div>
+      <button id="map-submit" type="submit" class="w-full py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold">儲存地點連結</button>
+    </form>
+  </div>
   <script>
     const PASS_KEY = 'kumamoto2027_passcode';
     const DEFAULT_GAS_API_URL = '';
@@ -2115,44 +2154,5 @@
     setNowDateTime();
     if (state.passcode) fetchTripData(); else showLock(false);
   </script>
-  <div id="photo-lightbox" class="hidden fixed inset-0 z-[90] bg-black/85 flex flex-col items-center justify-center p-4 gap-3">
-    <img id="photo-lightbox-img" src="" alt="照片放大檢視" class="max-w-full max-h-[80vh] rounded-xl object-contain shadow-2xl" />
-    <div class="flex items-center gap-3">
-      <a id="photo-lightbox-link" href="#" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-full bg-white/15 text-white text-xs font-semibold border border-white/30">在雲端硬碟開啟 ↗</a>
-      <button id="photo-lightbox-close" type="button" class="px-4 py-1.5 rounded-full bg-white text-slate-900 text-xs font-semibold">關閉</button>
-    </div>
-  </div>
-  <div id="map-modal" class="hidden fixed inset-0 z-[80] bg-black/45 flex items-center justify-center p-4">
-    <form id="map-form" class="bg-white rounded-2xl p-4 max-w-sm w-full shadow-xl space-y-2.5">
-      <div class="flex items-center justify-between">
-        <h3 id="map-form-title" class="text-sm font-bold text-[#1e3a5f]">新增 Google Maps 地點</h3>
-        <button id="map-cancel" type="button" class="text-xs font-semibold text-slate-500 hover:text-rose-600">取消</button>
-      </div>
-      <div>
-        <label for="map-day" class="block text-[10px] text-slate-500 mb-0.5">行程天數</label>
-        <select id="map-day" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
-          <option value="1">Day 1 (1/10)</option>
-          <option value="2">Day 2 (1/11)</option>
-          <option value="3">Day 3 (1/12)</option>
-          <option value="4">Day 4 (1/13)</option>
-          <option value="5">Day 5 (1/14)</option>
-          <option value="6">Day 6 (1/15)</option>
-          <option value="7">Day 7 (1/16)</option>
-          <option value="8">Day 8 (1/17)</option>
-        </select>
-      </div>
-      <div>
-        <label for="map-name" class="block text-[10px] text-slate-500 mb-0.5">顯示名稱</label>
-        <input id="map-name" type="text" required placeholder="例：鶴屋百貨、阿蘇火山口"
-               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white" />
-      </div>
-      <div>
-        <label for="map-url" class="block text-[10px] text-slate-500 mb-0.5">Google Maps 連結</label>
-        <input id="map-url" type="text" required placeholder="貼上 https://maps.app.goo.gl/... 或分享文字"
-               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white" />
-      </div>
-      <button id="map-submit" type="submit" class="w-full py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold">儲存地點連結</button>
-    </form>
-  </div>
 </body>
 </html>
